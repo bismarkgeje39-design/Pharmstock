@@ -1,0 +1,1779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="PharmStock Pharmacy Information & AI Decision Support System" />
+  <title>PharmStock — Pharmacy Inventory &amp; AI Decision Support System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', '"Inter"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            tealbrand: {
+              950: '#092728',
+              900: '#0F3D3E',
+              800: '#154E50',
+              700: '#1B6365',
+              600: '#0D856D',
+              500: '#109E82',
+              400: '#14B89A',
+            }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col">
+  <div id="app-root" class="flex-1 flex flex-col"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'pharmstock_db_v1';
+
+      function escapeHtml(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function ghc(num) {
+        return 'GH\u20B5 ' + Number(num || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      function addDaysIso(days) {
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        return d.toISOString().slice(0, 10);
+      }
+
+      function formatShortDate(iso) {
+        if (!iso) return '';
+        const d = new Date(iso + 'T00:00:00');
+        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      }
+
+      function daysUntil(iso) {
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const target = new Date(iso + 'T00:00:00');
+        return Math.round((target - today) / 86400000);
+      }
+
+      function dayLabel(daysAgo) {
+        const d = new Date();
+        d.setDate(d.getDate() - daysAgo);
+        return d.toLocaleDateString('en-US', { weekday: 'short' });
+      }
+
+      function nowTime() {
+        const d = new Date();
+        return d.toTimeString().slice(0, 5);
+      }
+
+      function createSeedData() {
+        const todayIso = addDaysIso(0);
+        return {
+          setupLocked: true,
+          screen: 'login', // 'setup_admin' | 'login' | 'dashboard' | 'pos' | 'inventory' | 'ai_forecast' | 'staff'
+          currentUserId: null,
+          mobileMenuOpen: false,
+          flash: null,
+          loginError: '',
+          loginInfo: '',
+          loginInputUser: '',
+          loginInputPass: '',
+          posSearch: '',
+          posCategory: 'All',
+          cart: {},
+          lastReceipt: null,
+          aiQuestion: '',
+          aiAnswer: '',
+          users: [
+            { id: 1, username: 'admin', fullName: 'Dr. Mensah (Admin)', password: 'admin123', role: 'admin', isActive: 1 },
+            { id: 2, username: 'kwame', fullName: 'Kwame Boateng', password: 'cashier123', role: 'employee', isActive: 1 },
+            { id: 3, username: 'ama_temp', fullName: 'Ama Serwaa', password: 'temp1234', role: 'employee', isActive: 0 }
+          ],
+          suppliers: [
+            { id: 1, name: 'Ernest Chemists Ltd', contactPerson: 'Ama Boateng', phone: '+233 30 222 8810', leadTimeDays: 2 },
+            { id: 2, name: 'Tobinco Pharmaceuticals', contactPerson: 'Samuel Adjei', phone: '+233 30 278 4412', leadTimeDays: 3 },
+            { id: 3, name: 'Kinapharma Ghana', contactPerson: 'Nana Yaw Osei', phone: '+233 30 250 1190', leadTimeDays: 4 }
+          ],
+          drugs: [
+            { id: 1, batchCode: 'BT-2041', drugName: 'Artemether-Lumefantrine 20/120mg', category: 'Antimalarial', costPrice: 24.00, sellingPrice: 35.00, stockQty: 136, reorderLevel: 25, expiryDate: addDaysIso(365), supplierId: 1, recent7d: 35, prior7d: 21 },
+            { id: 2, batchCode: 'BT-1988', drugName: 'Amoxicillin 500mg Caps', category: 'Antibiotic', costPrice: 14.50, sellingPrice: 22.00, stockQty: 17, reorderLevel: 30, expiryDate: addDaysIso(21), supplierId: 2, recent7d: 26, prior7d: 14 },
+            { id: 3, batchCode: 'BT-1842', drugName: 'Paracetamol 500mg Tabs', category: 'Analgesic', costPrice: 4.50, sellingPrice: 8.00, stockQty: 450, reorderLevel: 80, expiryDate: addDaysIso(540), supplierId: 3, recent7d: 34, prior7d: 29 },
+            { id: 4, batchCode: 'BT-1803', drugName: 'Paracetamol Syrup 125mg/5ml', category: 'Analgesic', costPrice: 9.00, sellingPrice: 15.00, stockQty: 13, reorderLevel: 20, expiryDate: addDaysIso(28), supplierId: 3, recent7d: 12, prior7d: 8 },
+            { id: 5, batchCode: 'BT-1793', drugName: 'Azithromycin 500mg Tabs', category: 'Antibiotic', costPrice: 30.00, sellingPrice: 45.00, stockQty: 8, reorderLevel: 20, expiryDate: addDaysIso(240), supplierId: 1, recent7d: 14, prior7d: 7 },
+            { id: 6, batchCode: 'BT-1760', drugName: 'Vitamin C 1000mg Effervescent', category: 'Vitamin', costPrice: 9.50, sellingPrice: 15.00, stockQty: 88, reorderLevel: 25, expiryDate: addDaysIso(420), supplierId: 2, recent7d: 16, prior7d: 12 },
+            { id: 7, batchCode: 'BT-1710', drugName: 'Ibuprofen 400mg Tabs', category: 'Analgesic', costPrice: 7.00, sellingPrice: 12.00, stockQty: 115, reorderLevel: 30, expiryDate: addDaysIso(310), supplierId: 3, recent7d: 21, prior7d: 18 },
+            { id: 8, batchCode: 'BT-1655', drugName: 'Metformin 500mg Tabs', category: 'Antidiabetic', costPrice: 12.00, sellingPrice: 18.00, stockQty: 350, reorderLevel: 50, expiryDate: addDaysIso(270), supplierId: 1, recent7d: 25, prior7d: 22 }
+          ],
+          weeklySales: [
+            { day: dayLabel(6), total: 315.00, isToday: false },
+            { day: dayLabel(5), total: 295.00, isToday: false },
+            { day: dayLabel(4), total: 311.00, isToday: false },
+            { day: dayLabel(3), total: 295.00, isToday: false },
+            { day: dayLabel(2), total: 303.00, isToday: false },
+            { day: dayLabel(1), total: 311.00, isToday: false },
+            { day: dayLabel(0), total: 153.85, isToday: true }
+          ],
+          sales: [
+            { id: 15, invoiceNo: 'INV-2062', cashierName: 'Kwame Boateng', paymentMethod: 'Mobile Money', totalAmount: 38.85, saleDate: todayIso },
+            { id: 14, invoiceNo: 'INV-2048', cashierName: 'Dr. Mensah (Admin)', paymentMethod: 'Mobile Money', totalAmount: 115.00, saleDate: todayIso },
+            { id: 13, invoiceNo: 'INV-2047', cashierName: 'Dr. Mensah (Admin)', paymentMethod: 'Card', totalAmount: 311.00, saleDate: addDaysIso(-1) },
+            { id: 12, invoiceNo: 'INV-2046', cashierName: 'Kwame Boateng', paymentMethod: 'Cash', totalAmount: 303.00, saleDate: addDaysIso(-2) },
+            { id: 11, invoiceNo: 'INV-2045', cashierName: 'Dr. Mensah (Admin)', paymentMethod: 'Mobile Money', totalAmount: 295.00, saleDate: addDaysIso(-3) }
+          ],
+          purchaseOrders: [
+            { id: 1, poNumber: 'PO-901', drugId: 1, supplierId: 1, orderQty: 120, totalCost: 2880.00, status: 'Delivered' },
+            { id: 2, poNumber: 'PO-902', drugId: 2, supplierId: 2, orderQty: 80, totalCost: 1160.00, status: 'Pending' },
+            { id: 3, poNumber: 'PO-903', drugId: 5, supplierId: 1, orderQty: 60, totalCost: 1800.00, status: 'Pending' }
+          ],
+          auditLogs: [
+            { id: 6, actionType: 'POS SALE', details: 'Sale #INV-2062 completed via Mobile Money (GH\u20B5 38.85)', actorName: 'Kwame Boateng', time: '16:54' },
+            { id: 5, actionType: 'PO DELIVERED', details: 'Received PO-901 (+120 packs added to inventory)', actorName: 'Dr. Mensah (Admin)', time: '16:53' },
+            { id: 4, actionType: 'BLOCKED LOGIN', details: 'Deactivated employee @ama_temp attempted login \u2014 denied', actorName: 'Ama Serwaa', time: '16:53' },
+            { id: 3, actionType: 'ACCESS REVOKED', details: 'Sacked / revoked login for @ama_temp (Ama Serwaa)', actorName: 'Dr. Mensah (Admin)', time: '16:52' },
+            { id: 2, actionType: 'STAFF HIRED', details: 'Hired Kwame Boateng (@kwame) as employee', actorName: 'Dr. Mensah (Admin)', time: '16:52' },
+            { id: 1, actionType: 'ADMIN SETUP', details: 'Administrator @admin registered and database initialized', actorName: 'Dr. Mensah (Admin)', time: '16:51' }
+          ],
+          nextSeq: { user: 4, supplier: 4, drug: 9, inv: 2063, po: 904, log: 7 }
+        };
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) { /* Ignore storage quota errors */ }
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.drugs)) {
+              parsed.mobileMenuOpen = false;
+              return parsed;
+            }
+          }
+        } catch (e) { /* Fall back to fresh seed */ }
+        return createSeedData();
+      }
+
+      let state = loadState();
+
+      function addAudit(actionType, details, actorName) {
+        state.auditLogs.unshift({
+          id: state.nextSeq.log++,
+          actionType,
+          details,
+          actorName: actorName || 'System',
+          time: nowTime()
+        });
+      }
+
+      function getCurrentUser() {
+        if (!state.currentUserId) return null;
+        return state.users.find(u => u.id === state.currentUserId) || null;
+      }
+
+      function getSupplierName(supplierId) {
+        const s = state.suppliers.find(x => x.id === supplierId);
+        return s ? s.name : 'Unknown Supplier';
+      }
+
+      function getDrugName(drugId) {
+        const d = state.drugs.find(x => x.id === drugId);
+        return d ? d.drugName : 'Unknown Drug';
+      }
+
+      function computeForecasts() {
+        return state.drugs.map(d => {
+          const recentDaily = Number(d.recent7d || 0) / 7.0;
+          const priorDaily = Number(d.prior7d || 0) / 7.0;
+          const trendSlope = (recentDaily - priorDaily) * 0.5;
+          const predictedDaily = Math.max(0.5, recentDaily + trendSlope);
+          const need14d = Math.ceil(predictedDaily * 14);
+          const daysLeft = Math.max(1, Math.floor(d.stockQty / predictedDaily));
+          const recommendedQty = Math.max(0, need14d + d.reorderLevel - d.stockQty);
+          const estCost = Number((recommendedQty * d.costPrice).toFixed(2));
+          const expDays = daysUntil(d.expiryDate);
+
+          let risk = `Low - ${daysLeft} Days`;
+          let riskColor = 'bg-emerald-100 text-emerald-800';
+          if (daysLeft <= 5 || d.stockQty <= d.reorderLevel) {
+            risk = `High - ${daysLeft} Days`;
+            riskColor = 'bg-red-100 text-red-800';
+          } else if (daysLeft <= 12) {
+            risk = `Medium - ${daysLeft} Days`;
+            riskColor = 'bg-amber-100 text-amber-800';
+          }
+
+          return {
+            drugId: d.id,
+            supplierId: d.supplierId,
+            supplierName: getSupplierName(d.supplierId),
+            drugName: d.drugName,
+            stockQty: d.stockQty,
+            daysToExpiry: expDays,
+            need14d,
+            daysLeft,
+            risk,
+            riskColor,
+            recommendedQty,
+            estCost
+          };
+        }).sort((a, b) => a.daysLeft - b.daysLeft);
+      }
+
+      function enforceSession() {
+        const u = getCurrentUser();
+        if (state.screen === 'setup_admin') {
+          if (state.setupLocked) {
+            state.screen = 'login';
+            state.loginInfo = 'Administrator setup is locked because an admin already exists. Please sign in.';
+          }
+          return null;
+        }
+        if (state.screen === 'login') {
+          return null;
+        }
+        if (!u || u.isActive !== 1) {
+          state.currentUserId = null;
+          state.screen = 'login';
+          state.loginError = u && u.isActive !== 1
+            ? 'Access Denied: Your account has been deactivated by the Administrator.'
+            : 'Please sign in to access PharmStock.';
+          return null;
+        }
+        if (u.role !== 'admin' && ['dashboard', 'inventory', 'ai_forecast', 'staff'].includes(state.screen)) {
+          state.screen = 'pos';
+          state.flash = { type: 'warning', msg: 'Access restricted: Administrator privileges required.' };
+        }
+        return u;
+      }
+
+      function renderFlashHtml(flash) {
+        if (!flash) return '';
+        const colors = {
+          success: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+          error: 'bg-red-50 border-red-200 text-red-900',
+          warning: 'bg-amber-50 border-amber-200 text-amber-900',
+          info: 'bg-blue-50 border-blue-200 text-blue-900'
+        };
+        const cls = colors[flash.type] || colors.info;
+        return `
+          <div class="flash-banner flex items-center justify-between gap-3 px-4 py-3 rounded-xl border ${cls} text-sm font-medium shadow-sm" role="alert">
+            <span>${escapeHtml(flash.msg)}</span>
+            <button type="button" data-action="dismiss-flash" class="text-lg leading-none opacity-70 hover:opacity-100" aria-label="Dismiss">&times;</button>
+          </div>`;
+      }
+
+      function renderSetupAdmin() {
+        return `
+          <main class="min-h-screen grid lg:grid-cols-12">
+            <section class="lg:col-span-5 bg-tealbrand-900 text-white p-8 lg:p-12 flex flex-col justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-tealbrand-400/20 border border-tealbrand-400/40 flex items-center justify-center text-tealbrand-400 font-bold text-xl">+</div>
+                <div>
+                  <div class="font-bold text-lg tracking-tight">Pharm<span class="text-tealbrand-400">Stock</span></div>
+                  <div class="text-xs text-white/65">Pharmacy IS &amp; AI DSS</div>
+                </div>
+              </div>
+
+              <div class="my-10 space-y-6 max-w-md">
+                <h1 class="text-3xl lg:text-4xl font-bold tracking-tight leading-tight">First-Time Pharmacy Setup</h1>
+                <p class="text-white/80 text-sm leading-relaxed">
+                  Create your Administrator account to unlock your pharmacy database. Once registered, you can sign in to manage inventory, hire employees, and revoke access anytime.
+                </p>
+
+                <div class="space-y-3">
+                  <div class="p-4 rounded-xl bg-white/5 border border-white/10">
+                    <h2 class="text-sm font-semibold">1. Create Owner Credentials</h2>
+                    <p class="text-xs text-white/70 mt-1">Only one initial Admin setup is allowed; after creation setup_admin locks automatically.</p>
+                  </div>
+                  <div class="p-4 rounded-xl bg-white/5 border border-white/10">
+                    <h2 class="text-sm font-semibold">2. Hire &amp; Sack Staff Control</h2>
+                    <p class="text-xs text-white/70 mt-1">Issue usernames/passwords to employees and block deactivated logins immediately.</p>
+                  </div>
+                  <div class="p-4 rounded-xl bg-white/5 border border-white/10">
+                    <h2 class="text-sm font-semibold">3. Live Database &amp; AI Analytics</h2>
+                    <p class="text-xs text-white/70 mt-1">Initializes your suppliers, drug batches, and 14-day sales history for AI forecasting.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="text-xs text-white/55 border-t border-white/10 pt-4">
+                Accra Central Pharmacy &bull; PHP + Tailwind CSS + MySQL
+              </div>
+            </section>
+
+            <section class="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
+              <div class="w-full max-w-md space-y-5">
+                ${state.loginError ? `<div class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-medium" role="alert">${escapeHtml(state.loginError)}</div>` : ''}
+
+                <div class="bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
+                  <div class="text-center mb-6">
+                    <span class="inline-block px-3 py-1 rounded-full bg-emerald-50 text-tealbrand-600 text-[11px] font-bold uppercase tracking-wider mb-2">Initial System Setup</span>
+                    <h2 class="text-2xl font-bold text-slate-900">Create Admin Account</h2>
+                    <p class="text-sm text-slate-500 mt-1">Set up your username &amp; password, then log in</p>
+                  </div>
+
+                  <form id="form-setup-admin" class="space-y-4">
+                    <div>
+                      <label for="setup-fullname" class="block text-sm font-semibold text-slate-700 mb-1.5">Full Name</label>
+                      <input id="setup-fullname" type="text" required placeholder="e.g., Dr. K. Mensah" value="Dr. Kwabena Mensah"
+                             class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-tealbrand-500 focus:ring-2 focus:ring-tealbrand-500/20 text-sm" />
+                    </div>
+                    <div>
+                      <label for="setup-username" class="block text-sm font-semibold text-slate-700 mb-1.5">Admin Username</label>
+                      <input id="setup-username" type="text" required minlength="3" placeholder="e.g., chief_admin" value="chief_admin"
+                             class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-tealbrand-500 focus:ring-2 focus:ring-tealbrand-500/20 text-sm" />
+                    </div>
+                    <div class="grid sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label for="setup-password" class="block text-sm font-semibold text-slate-700 mb-1.5">Password</label>
+                        <input id="setup-password" type="password" required minlength="6" value="pharmacy2026"
+                               class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-tealbrand-500 focus:ring-2 focus:ring-tealbrand-500/20 text-sm" />
+                      </div>
+                      <div>
+                        <label for="setup-confirm" class="block text-sm font-semibold text-slate-700 mb-1.5">Confirm Password</label>
+                        <input id="setup-confirm" type="password" required minlength="6" value="pharmacy2026"
+                               class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-tealbrand-500 focus:ring-2 focus:ring-tealbrand-500/20 text-sm" />
+                      </div>
+                    </div>
+                    <div class="flex gap-2">
+                      <button type="submit" class="flex-1 py-2.5 px-4 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white font-semibold text-sm transition shadow-sm">
+                        Create Admin Account &amp; Continue &rarr;
+                      </button>
+                      <button type="button" id="btn-cancel-setup" class="px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:border-tealbrand-500">
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <p class="text-center text-xs text-slate-500">
+                  After saving, you will be redirected to the Staff Sign-In page to log in.
+                </p>
+              </div>
+            </section>
+          </main>`;
+      }
+
+      function renderLogin() {
+        return `
+          <main class="min-h-screen grid lg:grid-cols-12">
+            <!-- Left Dark Teal Brand Panel -->
+            <section class="lg:col-span-5 bg-tealbrand-900 text-white p-8 lg:p-12 flex flex-col justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-tealbrand-400/20 border border-tealbrand-400/40 flex items-center justify-center text-tealbrand-400 font-bold text-xl">+</div>
+                <div>
+                  <div class="font-bold text-lg tracking-tight">Pharm<span class="text-tealbrand-400">Stock</span></div>
+                  <div class="text-xs text-white/65">Pharmacy IS &amp; AI DSS</div>
+                </div>
+              </div>
+
+              <div class="my-10 space-y-6 max-w-md">
+                <h1 class="text-3xl lg:text-4xl font-bold tracking-tight leading-tight">Secure Pharmacy Information &amp; AI Decision Support System</h1>
+                <p class="text-white/80 text-sm leading-relaxed">
+                  Role-protected access for Pharmacists and Cashiers&mdash;combining Point of Sale (TPS), Operations Reporting (MIS), and AI Demand Forecasting (DSS).
+                </p>
+
+                <div class="space-y-3 text-xs text-white/80">
+                  <div class="p-3.5 rounded-xl bg-white/5 border border-white/10">
+                    <strong class="block text-sm text-white mb-0.5">Role-Based Access Control</strong>
+                    Administrators issue staff usernames/passwords and can revoke sacked employees instantly.
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-white/5 border border-white/10">
+                    <strong class="block text-sm text-white mb-0.5">FEFO Batch &amp; Expiry Safety</strong>
+                    Tracks every drug batch expiry date and deducts stock automatically on every POS sale.
+                  </div>
+                </div>
+              </div>
+
+              <div class="text-xs text-white/55 border-t border-white/10 pt-4">
+                Accra Central Pharmacy &bull; Protected Internal Portal
+              </div>
+            </section>
+
+            <!-- Right Sign-In Form -->
+            <section class="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
+              <div class="w-full max-w-md space-y-4">
+                ${renderFlashHtml(state.flash)}
+                ${state.loginInfo ? `<div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-sm font-medium" role="alert">${escapeHtml(state.loginInfo)}</div>` : ''}
+                ${state.loginError ? `<div class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm font-medium" role="alert">${escapeHtml(state.loginError)}</div>` : ''}
+
+                <div class="bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
+                  <div class="text-center mb-6">
+                    <span class="inline-block px-3 py-1 rounded-full bg-emerald-50 text-tealbrand-600 text-[11px] font-bold uppercase tracking-wider mb-2">PharmStock System Access</span>
+                    <h2 class="text-2xl font-bold text-slate-900">Staff Portal Sign In</h2>
+                    <p class="text-sm text-slate-500 mt-1">Enter your Administrator or Employee credentials</p>
+                  </div>
+
+                  <form id="form-login" class="space-y-4">
+                    <div>
+                      <label for="input-username" class="block text-sm font-semibold text-slate-700 mb-1.5">Username</label>
+                      <input id="input-username" type="text" required autocomplete="username" placeholder="Enter your username"
+                             value="${escapeHtml(state.loginInputUser)}"
+                             class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-tealbrand-500 focus:ring-2 focus:ring-tealbrand-500/20 text-sm" />
+                    </div>
+
+                    <div>
+                      <label for="input-password" class="block text-sm font-semibold text-slate-700 mb-1.5">Password</label>
+                      <input id="input-password" type="password" required autocomplete="current-password" placeholder="Enter your password"
+                             value="${escapeHtml(state.loginInputPass)}"
+                             class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-tealbrand-500 focus:ring-2 focus:ring-tealbrand-500/20 text-sm" />
+                    </div>
+
+                    <button id="btn-login" type="submit"
+                            class="w-full py-2.5 px-4 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white font-semibold text-sm transition shadow-sm">
+                      Sign In to PharmStock &rarr;
+                    </button>
+                  </form>
+
+                  <div class="mt-5 p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                    Employee usernames and passwords are created by the Pharmacy Administrator. Deactivated accounts are blocked automatically.
+                  </div>
+
+                  <details class="mt-4 text-xs text-slate-500 border-t border-slate-100 pt-3">
+                    <summary class="cursor-pointer font-semibold hover:text-slate-700 select-none">Demo Accounts &amp; First-Time Setup Options</summary>
+                    <div class="mt-3 space-y-2.5">
+                      <div class="flex flex-wrap gap-1.5">
+                        ${state.users.map(u => {
+                          const cls = u.isActive === 1
+                            ? (u.role === 'admin'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                : 'border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100')
+                            : 'border-red-200 bg-red-50 text-red-800 hover:bg-red-100';
+                          const label = u.role === 'admin'
+                            ? `${u.username} (Admin)`
+                            : (u.isActive === 1 ? `${u.username} (Staff)` : `${u.username} (Revoked)`);
+                          return `<button type="button" data-action="quick-fill" data-user="${escapeHtml(u.username)}" data-pass="${escapeHtml(u.password)}"
+                                    class="px-2.5 py-1 rounded-full border font-semibold transition ${cls}">${escapeHtml(label)}</button>`;
+                        }).join('')}
+                      </div>
+                      <div class="flex flex-wrap gap-2 pt-1">
+                        <button type="button" data-action="demo-setup" class="px-3 py-1.5 rounded-lg bg-tealbrand-50 border border-tealbrand-500/30 text-tealbrand-700 font-semibold hover:bg-emerald-50 transition">
+                          Run First-Time Admin Setup (setup_admin.php)
+                        </button>
+                        <button type="button" data-action="reset-demo" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold hover:border-tealbrand-500 transition">
+                          Reset Sample Database
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </section>
+          </main>`;
+      }
+
+      function renderShell(user, heading, subtitle, bodyHtml) {
+        const isAdmin = user.role === 'admin';
+        const initials = (user.fullName || 'PS').slice(0, 2).toUpperCase();
+        const navItems = isAdmin
+          ? [
+              { id: 'dashboard', label: 'Dashboard', tag: 'MIS' },
+              { id: 'pos', label: 'POS Cashier', tag: 'TPS' },
+              { id: 'inventory', label: 'Inventory & DB', tag: 'CRUD' },
+              { id: 'ai_forecast', label: 'AI Restock Forecast', tag: 'AI' },
+              { id: 'staff', label: 'Staff & Access', tag: 'RBAC' }
+            ]
+          : [{ id: 'pos', label: 'POS Cashier', tag: 'TPS' }];
+
+        return `
+          <div class="min-h-screen flex">
+            <!-- Persistent Dark Teal Sidebar -->
+            <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-40 w-64 ${state.mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:static bg-tealbrand-900 text-white flex flex-col justify-between p-4 transition-transform duration-200 shrink-0">
+              <div class="space-y-6">
+                <div class="flex items-center justify-between gap-2 px-2 pt-1">
+                  <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-tealbrand-400/20 border border-tealbrand-400/40 flex items-center justify-center text-tealbrand-400 font-bold text-xl">+</div>
+                    <div>
+                      <div class="font-bold text-lg tracking-tight leading-tight">Pharm<span class="text-tealbrand-400">Stock</span></div>
+                      <div class="text-xs text-white/65">Pharmacy IS &amp; AI DSS</div>
+                    </div>
+                  </div>
+                  <button type="button" data-action="toggle-sidebar" class="lg:hidden text-white/80 text-xl leading-none px-1">&times;</button>
+                </div>
+
+                <nav class="space-y-1.5" aria-label="Main Navigation">
+                  <div class="px-3 text-[11px] font-bold uppercase tracking-wider text-white/45 mb-2">Operations &amp; AI</div>
+                  ${navItems.map(item => {
+                    const active = state.screen === item.id;
+                    const cls = active
+                      ? 'flex items-center justify-between w-full text-left px-3.5 py-2.5 rounded-lg bg-tealbrand-500 text-white font-semibold shadow-sm'
+                      : 'flex items-center justify-between w-full text-left px-3.5 py-2.5 rounded-lg text-white/80 hover:bg-white/10 hover:text-white transition';
+                    return `
+                      <button type="button" data-action="nav" data-screen="${item.id}" class="${cls}">
+                        <span>${escapeHtml(item.label)}</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15">${item.tag}</span>
+                      </button>`;
+                  }).join('')}
+                  ${!isAdmin ? `
+                    <div class="flex items-center justify-between px-3.5 py-2.5 rounded-lg text-white/45 text-sm">
+                      <span>Admin Controls</span>
+                      <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10">Locked</span>
+                    </div>` : ''}
+                </nav>
+              </div>
+
+              <div class="border-t border-white/15 pt-4 space-y-3">
+                <div class="flex items-center gap-3 px-1">
+                  <div class="w-9 h-9 rounded-full bg-tealbrand-400/25 border border-tealbrand-400/50 flex items-center justify-center text-xs font-bold">${escapeHtml(initials)}</div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold truncate">${escapeHtml(user.fullName)}</div>
+                    <div class="text-xs text-white/65 truncate">@${escapeHtml(user.username)} &bull; ${isAdmin ? 'Administrator' : 'Employee'}</div>
+                  </div>
+                </div>
+                <button type="button" data-action="logout" class="block w-full text-center py-2 px-3 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-semibold transition">
+                  Sign Out
+                </button>
+              </div>
+            </aside>
+
+            <!-- Main Workspace -->
+            <div class="flex-1 min-w-0 flex flex-col">
+              <header class="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-4 sticky top-0 z-20">
+                <div class="flex items-center gap-3">
+                  <button type="button" id="btn-sidebar-toggle" data-action="toggle-sidebar" class="lg:hidden px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 text-sm font-semibold" aria-label="Toggle Menu">&#9776;</button>
+                  <div>
+                    <h1 class="text-xl font-bold tracking-tight text-slate-900">${escapeHtml(heading)}</h1>
+                    <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(subtitle)}</p>
+                  </div>
+                </div>
+                <div class="hidden sm:flex items-center gap-2.5">
+                  <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    Database Synced
+                  </span>
+                  <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold">
+                    Accra Central Pharmacy
+                  </span>
+                </div>
+              </header>
+
+              <main class="p-6 max-w-7xl w-full mx-auto flex-1 space-y-6">
+                ${renderFlashHtml(state.flash)}
+                ${bodyHtml}
+              </main>
+            </div>
+          </div>`;
+      }
+
+      function renderDashboard() {
+        const todayIso = addDaysIso(0);
+        const todaySales = state.sales.filter(s => s.saleDate === todayIso);
+        const todayRev = todaySales.reduce((acc, s) => acc + Number(s.totalAmount || 0), 0);
+        const totalPacks = state.drugs.reduce((acc, d) => acc + Number(d.stockQty || 0), 0);
+        const lowStock = state.drugs.filter(d => d.stockQty <= d.reorderLevel);
+        const nearExpiry = state.drugs.filter(d => daysUntil(d.expiryDate) <= 60);
+        const alerts = state.drugs.filter(d => d.stockQty <= d.reorderLevel || daysUntil(d.expiryDate) <= 60);
+        const maxDayRev = Math.max(1, ...state.weeklySales.map(w => w.total));
+
+        const catMap = {};
+        state.drugs.forEach(d => {
+          if (!catMap[d.category]) catMap[d.category] = { category: d.category, units: 0, assetVal: 0 };
+          catMap[d.category].units += d.stockQty;
+          catMap[d.category].assetVal += d.stockQty * d.costPrice;
+        });
+        const catRows = Object.values(catMap).sort((a, b) => b.assetVal - a.assetVal);
+        const totalAssetVal = Math.max(1, catRows.reduce((acc, c) => acc + c.assetVal, 0));
+
+        return `
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 border-l-4 border-l-tealbrand-500 rounded-xl p-4 shadow-sm">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Executive MIS Overview</h2>
+              <p class="text-xs text-slate-600">Real-time operational revenue, therapeutic inventory distribution, and expiry risk alerts.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" data-action="export-csv" class="px-3.5 py-2 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white text-xs font-semibold transition">Export MIS Report (CSV)</button>
+              <button type="button" data-action="nav" data-screen="ai_forecast" class="px-3.5 py-2 rounded-lg border border-slate-200 hover:border-tealbrand-500 bg-white text-slate-700 text-xs font-semibold transition">AI Forecast &rarr;</button>
+            </div>
+          </div>
+
+          <section class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Key Performance Indicators">
+            <article class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <p class="text-xs font-semibold text-slate-500">Today's Revenue</p>
+              <p class="text-2xl font-bold text-slate-900 mt-1">${ghc(todayRev)}</p>
+              <span class="inline-block mt-2 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">${todaySales.length} sale(s) today</span>
+            </article>
+            <article class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <p class="text-xs font-semibold text-slate-500">Active Drug Batches</p>
+              <p class="text-2xl font-bold text-slate-900 mt-1">${state.drugs.length} Batches</p>
+              <p class="text-xs text-slate-500 mt-2">${totalPacks} total packs in stock</p>
+            </article>
+            <article class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <p class="text-xs font-semibold text-slate-500">Low-Stock Alerts</p>
+              <p class="text-2xl font-bold text-slate-900 mt-1">${lowStock.length} Items</p>
+              <span class="inline-block mt-2 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">Needs restock</span>
+            </article>
+            <article class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <p class="text-xs font-semibold text-slate-500">Near-Expiry Batches</p>
+              <p class="text-2xl font-bold text-slate-900 mt-1">${nearExpiry.length} Batches</p>
+              <span class="inline-block mt-2 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-xs font-semibold">Expiring &le; 60 days</span>
+            </article>
+          </section>
+
+          <div class="grid lg:grid-cols-12 gap-6">
+            <section class="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-4">
+                <h2 class="font-bold text-slate-900">7-Day Pharmacy Sales Revenue</h2>
+                <span class="text-xs text-slate-500">Live TPS Totals (GH&#x20B5;)</span>
+              </div>
+              <div class="grid grid-cols-7 gap-3 items-end h-44 pt-4 border-b border-slate-200">
+                ${state.weeklySales.map(ws => {
+                  const pct = Math.max(12, Math.round((ws.total / maxDayRev) * 100));
+                  return `
+                    <div class="flex flex-col items-center justify-end h-full gap-1.5">
+                      <span class="text-[10px] font-semibold text-slate-600">${Math.round(ws.total)}</span>
+                      <div class="w-full max-w-[36px] rounded-t-md bg-tealbrand-500 hover:bg-tealbrand-600 transition" style="height: ${pct}%" title="${ghc(ws.total)}"></div>
+                    </div>`;
+                }).join('')}
+              </div>
+              <div class="grid grid-cols-7 gap-3 mt-2 text-center">
+                ${state.weeklySales.map(ws => `<span class="text-[11px] font-medium text-slate-500">${escapeHtml(ws.day)}</span>`).join('')}
+              </div>
+            </section>
+
+            <section class="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-4">
+                <h2 class="font-bold text-slate-900">Inventory Asset by Category</h2>
+                <span class="text-xs font-semibold text-tealbrand-600">${ghc(totalAssetVal)}</span>
+              </div>
+              <div class="space-y-3.5">
+                ${catRows.map(cr => {
+                  const share = Math.round((cr.assetVal / totalAssetVal) * 100);
+                  return `
+                    <div>
+                      <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                        <span>${escapeHtml(cr.category)} (${cr.units} units)</span>
+                        <span>${share}%</span>
+                      </div>
+                      <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div class="h-full rounded-full bg-tealbrand-500" style="width: ${share}%"></div>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </section>
+          </div>
+
+          <div class="grid lg:grid-cols-12 gap-6">
+            <section class="lg:col-span-8 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Critical Low-Stock &amp; Expiry Alerts</h2>
+                <button type="button" data-action="nav" data-screen="inventory" class="text-xs font-semibold text-tealbrand-600 hover:underline">Manage Inventory &rarr;</button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                  <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                    <tr>
+                      <th class="px-5 py-3">Drug Name</th>
+                      <th class="px-5 py-3">Batch</th>
+                      <th class="px-5 py-3">Expiry</th>
+                      <th class="px-5 py-3">Qty Left</th>
+                      <th class="px-5 py-3">Alert</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${alerts.map(al => {
+                      const dLeft = daysUntil(al.expiryDate);
+                      return `
+                        <tr>
+                          <td class="px-5 py-3 font-semibold text-slate-900">${escapeHtml(al.drugName)}</td>
+                          <td class="px-5 py-3 font-mono text-xs">${escapeHtml(al.batchCode)}</td>
+                          <td class="px-5 py-3 text-xs">${escapeHtml(formatShortDate(al.expiryDate))}</td>
+                          <td class="px-5 py-3">${al.stockQty}</td>
+                          <td class="px-5 py-3">
+                            ${dLeft <= 60
+                              ? `<span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-xs font-semibold">Expiring in ${dLeft}d</span>`
+                              : `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">Low Stock</span>`}
+                          </td>
+                        </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Recent Audit Activity</h2>
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">Live</span>
+              </div>
+              <div class="p-5 space-y-3">
+                ${state.auditLogs.slice(0, 6).map(log => `
+                  <div class="pb-3 border-b border-slate-100 last:border-none last:pb-0">
+                    <div class="flex justify-between text-[11px]">
+                      <span class="font-bold text-slate-700">${escapeHtml(log.actionType)}</span>
+                      <span class="font-mono text-slate-400">${escapeHtml(log.time)}</span>
+                    </div>
+                    <p class="text-xs text-slate-700 mt-0.5">${escapeHtml(log.details)}</p>
+                  </div>`).join('')}
+              </div>
+            </section>
+          </div>`;
+      }
+
+      function renderPos() {
+        const categories = ['All', 'Antimalarial', 'Antibiotic', 'Analgesic', 'Vitamin', 'Antidiabetic'];
+        const q = state.posSearch.trim().toLowerCase();
+        const availableDrugs = state.drugs
+          .filter(d => d.stockQty > 0)
+          .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))
+          .filter(d => {
+            const matchName = !q || (d.drugName + ' ' + d.batchCode).toLowerCase().includes(q);
+            const matchCat = state.posCategory === 'All' || d.category === state.posCategory;
+            return matchName && matchCat;
+          });
+
+        const cartItems = Object.values(state.cart);
+        const subtotal = cartItems.reduce((acc, it) => acc + it.price * it.qty, 0);
+        const totalCount = cartItems.reduce((acc, it) => acc + it.qty, 0);
+        const tax = subtotal * 0.05;
+        const total = subtotal + tax;
+
+        const receiptHtml = state.lastReceipt ? `
+          <section class="bg-white border border-emerald-300 rounded-xl p-5 shadow-sm print:shadow-none">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 mb-3">
+              <div>
+                <span class="text-xs font-bold uppercase text-tealbrand-600">Latest Receipt Saved</span>
+                <h2 class="text-lg font-bold text-slate-900 font-mono">#${escapeHtml(state.lastReceipt.invoiceNo)} &bull; ${ghc(state.lastReceipt.totalAmount)}</h2>
+                <p class="text-xs text-slate-500">Paid via ${escapeHtml(state.lastReceipt.paymentMethod)} &bull; Cashier: ${escapeHtml(state.lastReceipt.cashierName)}</p>
+              </div>
+              <div class="flex items-center gap-2 print:hidden">
+                <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-tealbrand-500 text-xs font-semibold">Print Receipt</button>
+                <button type="button" data-action="close-receipt" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-500 hover:text-slate-800">Close</button>
+              </div>
+            </div>
+            <div class="grid sm:grid-cols-3 gap-2 text-xs text-slate-700">
+              ${state.lastReceipt.items.map(it => `
+                <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div class="font-semibold">${escapeHtml(it.name)}</div>
+                  <div class="text-slate-500">Qty: ${it.qty} &times; ${ghc(it.price)} = <strong>${ghc(it.qty * it.price)}</strong></div>
+                </div>`).join('')}
+            </div>
+          </section>` : '';
+
+        return `
+          ${receiptHtml}
+          <div class="grid lg:grid-cols-12 gap-6">
+            <section class="lg:col-span-8 space-y-4">
+              <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+                <input id="pos-search" type="text" value="${escapeHtml(state.posSearch)}" placeholder="Search drug name or batch code (FEFO sorted)..."
+                       class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-tealbrand-500" />
+                <div class="flex flex-wrap gap-2">
+                  ${categories.map(cat => {
+                    const active = state.posCategory === cat;
+                    const cls = active
+                      ? 'bg-tealbrand-900 text-white border-tealbrand-900'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-tealbrand-500';
+                    return `<button type="button" data-action="pos-cat" data-cat="${escapeHtml(cat)}" class="px-3 py-1 rounded-full text-xs font-semibold border transition ${cls}">${escapeHtml(cat)}</button>`;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                ${availableDrugs.map(d => {
+                  const low = d.stockQty <= d.reorderLevel;
+                  return `
+                    <article class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between gap-3 hover:border-tealbrand-500 transition">
+                      <div>
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                          <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(d.batchCode)}</span>
+                          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${low ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">${d.stockQty} left</span>
+                        </div>
+                        <h3 class="font-bold text-slate-900 text-sm leading-snug">${escapeHtml(d.drugName)}</h3>
+                        <p class="text-xs text-slate-500 mt-1">${escapeHtml(d.category)} &bull; Exp ${escapeHtml(d.expiryDate.slice(5, 7) + '/' + d.expiryDate.slice(0, 4))}</p>
+                      </div>
+                      <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                        <span class="font-bold text-slate-900">${ghc(d.sellingPrice)}</span>
+                        <button type="button" data-action="cart-add" data-id="${d.id}"
+                                class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-tealbrand-500 hover:text-white text-slate-800 text-xs font-semibold transition">
+                          + Add
+                        </button>
+                      </div>
+                    </article>`;
+                }).join('')}
+              </div>
+            </section>
+
+            <aside class="lg:col-span-4 space-y-5">
+              <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                  <h2 class="font-bold text-slate-900">Current Sale Cart</h2>
+                  <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-tealbrand-600 text-xs font-bold">${totalCount} item(s)</span>
+                </div>
+                <div class="p-4 space-y-2.5 max-h-72 overflow-y-auto text-sm">
+                  ${cartItems.length === 0
+                    ? '<p class="text-slate-400 text-center py-6 text-xs">Click <strong>+ Add</strong> on any drug to start a sale.</p>'
+                    : cartItems.map(it => `
+                      <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                        <div class="min-w-0">
+                          <div class="font-semibold text-slate-800 truncate">${escapeHtml(it.name)}</div>
+                          <div class="text-xs text-slate-500">${ghc(it.price)} &times; ${it.qty}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <button type="button" data-action="cart-qty" data-id="${it.id}" data-delta="-1" class="w-6 h-6 rounded border border-slate-200 bg-white font-bold text-slate-700">-</button>
+                          <span class="w-5 text-center font-semibold text-xs">${it.qty}</span>
+                          <button type="button" data-action="cart-qty" data-id="${it.id}" data-delta="1" class="w-6 h-6 rounded border border-slate-200 bg-white font-bold text-slate-700">+</button>
+                        </div>
+                      </div>`).join('')}
+                </div>
+                <form id="form-pos-checkout" class="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
+                  <div class="space-y-1 text-xs text-slate-600">
+                    <div class="flex justify-between"><span>Subtotal</span><span class="font-semibold">${ghc(subtotal)}</span></div>
+                    <div class="flex justify-between"><span>Tax / NHIL (5%)</span><span class="font-semibold">${ghc(tax)}</span></div>
+                    <div class="flex justify-between text-base font-bold text-slate-900 pt-1 border-t border-slate-200">
+                      <span>Total</span><span>${ghc(total)}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label for="pos-payment" class="block text-xs font-semibold text-slate-700 mb-1">Payment Method</label>
+                    <select id="pos-payment" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white">
+                      <option value="Mobile Money">Mobile Money</option>
+                      <option value="Cash">Cash</option>
+                      <option value="Card">Card</option>
+                    </select>
+                  </div>
+                  <button type="submit" ${cartItems.length === 0 ? 'disabled' : ''}
+                          class="w-full py-2.5 px-4 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold transition">
+                    Complete Sale &amp; Deduct Stock
+                  </button>
+                </form>
+              </section>
+
+              <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-200">
+                  <h2 class="font-bold text-slate-900 text-sm">Recent POS Receipts</h2>
+                </div>
+                <div class="p-4 space-y-2.5 text-xs">
+                  ${state.sales.slice(0, 5).map(rs => `
+                    <div class="flex items-center justify-between pb-2 border-b border-slate-100 last:border-none last:pb-0">
+                      <div>
+                        <div class="font-mono font-bold text-slate-800">#${escapeHtml(rs.invoiceNo)}</div>
+                        <div class="text-slate-500">${escapeHtml(rs.paymentMethod)} &bull; ${escapeHtml(rs.cashierName)}</div>
+                      </div>
+                      <div class="font-bold text-slate-900">${ghc(rs.totalAmount)}</div>
+                    </div>`).join('')}
+                </div>
+              </section>
+            </aside>
+          </div>`;
+      }
+
+      function renderInventory() {
+        const sortedDrugs = [...state.drugs].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+        return `
+          <div class="grid lg:grid-cols-12 gap-6">
+            <section class="lg:col-span-7 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Add New Drug Batch</h2>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">Inventory Insert</span>
+              </div>
+              <form id="form-add-drug" class="p-5 space-y-3.5">
+                <div class="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Batch ID</label>
+                    <input id="inv-batch" type="text" required placeholder="BT-2105" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Drug Name</label>
+                    <input id="inv-name" type="text" required placeholder="e.g., Ciprofloxacin 500mg Tabs" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                </div>
+                <div class="grid sm:grid-cols-4 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+                    <select id="inv-cat" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white">
+                      <option>Antimalarial</option>
+                      <option>Antibiotic</option>
+                      <option>Analgesic</option>
+                      <option>Vitamin</option>
+                      <option>Antidiabetic</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Cost (GH&#x20B5;)</label>
+                    <input id="inv-cost" type="number" step="0.01" min="0" required placeholder="12.00" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Selling (GH&#x20B5;)</label>
+                    <input id="inv-price" type="number" step="0.01" min="0.1" required placeholder="18.00" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Stock Qty</label>
+                    <input id="inv-qty" type="number" min="0" required placeholder="100" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                </div>
+                <div class="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Reorder Level</label>
+                    <input id="inv-reorder" type="number" min="1" value="25" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Expiry Date</label>
+                    <input id="inv-expiry" type="date" required value="${addDaysIso(300)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Supplier</label>
+                    <select id="inv-supplier" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white">
+                      ${state.suppliers.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white text-sm font-semibold transition">
+                  + Add Drug Batch to Database
+                </button>
+              </form>
+            </section>
+
+            <section class="lg:col-span-5 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Register Supplier</h2>
+                <span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-semibold">${state.suppliers.length} Suppliers</span>
+              </div>
+              <form id="form-add-supplier" class="p-5 space-y-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Supplier Name</label>
+                  <input id="sup-name" type="text" required placeholder="e.g., Danadams Pharmaceuticals" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Contact Person</label>
+                    <input id="sup-contact" type="text" required placeholder="Kofi Appiah" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+                    <input id="sup-phone" type="text" required placeholder="+233 30 000 0000" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Delivery Lead Time (Days)</label>
+                  <input id="sup-lead" type="number" min="1" value="3" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                </div>
+                <button type="submit" class="w-full py-2 px-4 rounded-lg border border-slate-200 hover:border-tealbrand-500 bg-white text-slate-800 text-sm font-semibold transition">
+                  + Save Supplier
+                </button>
+              </form>
+            </section>
+          </div>
+
+          <div class="grid lg:grid-cols-12 gap-6">
+            <section class="lg:col-span-8 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Drug Batches Inventory (FEFO Sorted)</h2>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">${sortedDrugs.length} Batches</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                  <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                    <tr>
+                      <th class="px-4 py-3">Batch</th>
+                      <th class="px-4 py-3">Drug &amp; Supplier</th>
+                      <th class="px-4 py-3">Expiry</th>
+                      <th class="px-4 py-3">Qty &amp; Price (GH&#x20B5;)</th>
+                      <th class="px-4 py-3">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${sortedDrugs.map(d => {
+                      const nearExp = daysUntil(d.expiryDate) <= 60;
+                      const low = d.stockQty <= d.reorderLevel;
+                      return `
+                        <tr>
+                          <td class="px-4 py-3 font-mono text-xs font-semibold">${escapeHtml(d.batchCode)}</td>
+                          <td class="px-4 py-3">
+                            <div class="font-semibold text-slate-900">${escapeHtml(d.drugName)}</div>
+                            <div class="text-xs text-slate-500">${escapeHtml(d.category)} &bull; ${escapeHtml(getSupplierName(d.supplierId))}</div>
+                            ${low ? '<span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">Low Stock</span>' : ''}
+                          </td>
+                          <td class="px-4 py-3">
+                            ${nearExp
+                              ? `<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-xs font-semibold">${escapeHtml(formatShortDate(d.expiryDate))}</span>`
+                              : `<span class="text-xs text-slate-700">${escapeHtml(formatShortDate(d.expiryDate))}</span>`}
+                          </td>
+                          <td class="px-4 py-3">
+                            <div class="flex items-center gap-1.5">
+                              <input id="edit-qty-${d.id}" type="number" min="0" value="${d.stockQty}" class="w-16 px-2 py-1 rounded border border-slate-200 text-xs" />
+                              <input id="edit-price-${d.id}" type="number" step="0.01" min="0.1" value="${d.sellingPrice.toFixed(2)}" class="w-20 px-2 py-1 rounded border border-slate-200 text-xs" />
+                              <button type="button" data-action="save-drug" data-id="${d.id}" class="px-2.5 py-1 rounded border border-slate-200 hover:border-tealbrand-500 text-xs font-semibold">Save</button>
+                            </div>
+                          </td>
+                          <td class="px-4 py-3">
+                            <button type="button" data-action="delete-drug" data-id="${d.id}" class="px-2.5 py-1 rounded bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold">Delete</button>
+                          </td>
+                        </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Database Audit Log</h2>
+                <span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-semibold">Live</span>
+              </div>
+              <div class="p-5 space-y-3">
+                ${state.auditLogs.slice(0, 8).map(log => `
+                  <div class="pb-3 border-b border-slate-100 last:border-none last:pb-0">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">${escapeHtml(log.actionType)}</span>
+                      <span class="text-[11px] font-mono text-slate-400">${escapeHtml(log.time)}</span>
+                    </div>
+                    <p class="text-xs font-medium text-slate-800 mt-1">${escapeHtml(log.details)}</p>
+                    <p class="text-[11px] text-slate-500">${escapeHtml(log.actorName)}</p>
+                  </div>`).join('')}
+              </div>
+            </section>
+          </div>`;
+      }
+
+      function renderStaff() {
+        const currentUser = getCurrentUser();
+        const activeCount = state.users.filter(u => u.isActive === 1).length;
+        const revokedCount = state.users.length - activeCount;
+        const staffLogs = state.auditLogs.filter(l =>
+          ['ADMIN SETUP', 'STAFF HIRED', 'ACCESS REVOKED', 'ACCESS RESTORED', 'PASSWORD RESET', 'BLOCKED LOGIN', 'SIGN IN', 'SIGN OUT'].includes(l.actionType)
+        );
+
+        return `
+          <section class="bg-white border border-slate-200 border-l-4 border-l-tealbrand-500 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Administrator RBAC Governance &mdash; ${activeCount} Active &bull; ${revokedCount} Revoked</h2>
+              <p class="text-xs text-slate-600 mt-0.5">Clicking <strong>Sack / Revoke Access</strong> sets <code class="font-mono bg-slate-100 px-1 rounded">is_active = 0</code>, terminating active sessions and blocking future logins.</p>
+            </div>
+          </section>
+
+          <div class="grid lg:grid-cols-12 gap-6">
+            <section class="lg:col-span-7 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Hire Employee (Create Username &amp; Password)</h2>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">Admin Only</span>
+              </div>
+              <form id="form-hire" class="p-5 space-y-4">
+                <div class="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Employee Full Name</label>
+                    <input id="hire-fullname" type="text" required placeholder="e.g., Akosua Frimpong" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-tealbrand-500" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Login Username</label>
+                    <input id="hire-username" type="text" required minlength="3" placeholder="e.g., akosua" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-tealbrand-500" />
+                  </div>
+                </div>
+                <div class="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Initial Password</label>
+                    <input id="hire-password" type="text" required minlength="6" placeholder="Min. 6 characters" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-tealbrand-500" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                    <select id="hire-role" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:border-tealbrand-500">
+                      <option value="employee">Employee / POS Cashier</option>
+                      <option value="admin">Co-Administrator</option>
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white text-sm font-semibold transition">
+                  Create Employee Account &amp; Issue Credentials
+                </button>
+              </form>
+            </section>
+
+            <section class="lg:col-span-5 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-slate-900">Access Security Log</h2>
+                <span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-semibold">Live Audit</span>
+              </div>
+              <div class="p-5 space-y-3 max-h-80 overflow-y-auto">
+                ${staffLogs.slice(0, 8).map(log => {
+                  const badge = (log.actionType.includes('REVOKED') || log.actionType.includes('BLOCKED'))
+                    ? 'bg-red-100 text-red-800'
+                    : ((log.actionType.includes('HIRED') || log.actionType.includes('RESTORED') || log.actionType.includes('SETUP'))
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-blue-100 text-blue-800');
+                  return `
+                    <div class="pb-3 border-b border-slate-100 last:border-none last:pb-0">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${badge}">${escapeHtml(log.actionType)}</span>
+                        <span class="text-[11px] font-mono text-slate-400">${escapeHtml(log.time)}</span>
+                      </div>
+                      <p class="text-xs font-medium text-slate-800 mt-1">${escapeHtml(log.details)}</p>
+                      <p class="text-[11px] text-slate-500">By ${escapeHtml(log.actorName)}</p>
+                    </div>`;
+                }).join('')}
+              </div>
+            </section>
+          </div>
+
+          <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 class="font-bold text-slate-900">Staff Directory &amp; Login Control</h2>
+              <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">${state.users.length} Account(s)</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-5 py-3">Full Name</th>
+                    <th class="px-5 py-3">Username</th>
+                    <th class="px-5 py-3">Role</th>
+                    <th class="px-5 py-3">Status</th>
+                    <th class="px-5 py-3">Password Reset &amp; Access Action</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${state.users.map(emp => {
+                    const isActive = emp.isActive === 1;
+                    const isSelf = currentUser && emp.id === currentUser.id;
+                    return `
+                      <tr class="${isActive ? '' : 'bg-slate-50/80 text-slate-400'}">
+                        <td class="px-5 py-3.5 font-semibold text-slate-900">${escapeHtml(emp.fullName)}</td>
+                        <td class="px-5 py-3.5 font-mono text-xs">@${escapeHtml(emp.username)}</td>
+                        <td class="px-5 py-3.5">${emp.role === 'admin' ? 'Administrator' : 'Employee / POS Cashier'}</td>
+                        <td class="px-5 py-3.5">
+                          ${isActive
+                            ? '<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">Active</span>'
+                            : '<span class="px-2.5 py-1 rounded-full bg-red-100 text-red-800 text-xs font-semibold">Access Revoked</span>'}
+                        </td>
+                        <td class="px-5 py-3.5">
+                          ${isSelf
+                            ? '<span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-semibold">Current Admin Session</span>'
+                            : isActive
+                              ? `<div class="flex flex-wrap items-center gap-2">
+                                   <input id="reset-pass-${emp.id}" type="text" placeholder="New pass" class="w-28 px-2.5 py-1 rounded-lg border border-slate-200 text-xs text-slate-800" />
+                                   <button type="button" data-action="reset-pass" data-id="${emp.id}" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-tealbrand-500 text-xs font-semibold text-slate-700">Reset</button>
+                                   <button type="button" data-action="revoke-user" data-id="${emp.id}" class="px-3 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold transition">Sack / Revoke Access</button>
+                                 </div>`
+                              : `<div class="flex items-center gap-3">
+                                   <span class="text-xs text-slate-500">Blocked from login</span>
+                                   <button type="button" data-action="restore-user" data-id="${emp.id}" class="px-3 py-1 rounded-lg border border-slate-200 hover:border-tealbrand-500 bg-white text-slate-700 text-xs font-semibold transition">Restore Access</button>
+                                 </div>`}
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>`;
+      }
+
+      function renderAiForecast() {
+        const forecasts = computeForecasts();
+        const promptChips = [
+          'Which drugs will run out next week and how much budget do I need?',
+          'Which drugs are expiring within 60 days?',
+          'How much revenue did we make today?',
+          'Summarize blocked login attempts and audit activity'
+        ];
+
+        return `
+          <div class="grid lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-8 space-y-6">
+              <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                  <div>
+                    <h2 class="font-bold text-slate-900">AI 14-Day Demand &amp; Stockout Forecast</h2>
+                    <p class="text-xs text-slate-500">Weighted 7-day trend velocity computed directly over pharmacy sales</p>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-tealbrand-600 text-xs font-semibold">DSS Engine Live</span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-sm text-left">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                      <tr>
+                        <th class="px-4 py-3">Drug Name</th>
+                        <th class="px-4 py-3">In Stock</th>
+                        <th class="px-4 py-3">14d Forecast</th>
+                        <th class="px-4 py-3">Stockout Risk</th>
+                        <th class="px-4 py-3">Reorder</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${forecasts.map(f => `
+                        <tr>
+                          <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(f.drugName)}</td>
+                          <td class="px-4 py-3">${f.stockQty}</td>
+                          <td class="px-4 py-3">${f.need14d} packs</td>
+                          <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${f.riskColor}">${escapeHtml(f.risk)}</span></td>
+                          <td class="px-4 py-3">
+                            ${f.recommendedQty > 0
+                              ? `<div class="inline-flex items-center gap-2">
+                                   <span class="text-xs font-bold text-slate-800">+${f.recommendedQty}</span>
+                                   <button type="button" data-action="draft-po" data-drug-id="${f.drugId}" class="px-2.5 py-1 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white text-xs font-semibold transition">Draft PO</button>
+                                 </div>`
+                              : '<span class="text-xs text-slate-400">Stocked</span>'}
+                          </td>
+                        </tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                  <h2 class="font-bold text-slate-900">Purchase Orders Workflow</h2>
+                  <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">${state.purchaseOrders.length} Order(s)</span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-sm text-left">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                      <tr>
+                        <th class="px-4 py-3">PO #</th>
+                        <th class="px-4 py-3">Drug &amp; Supplier</th>
+                        <th class="px-4 py-3">Qty &amp; Cost</th>
+                        <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${state.purchaseOrders.map(po => {
+                        const stColor = po.status === 'Delivered'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : (po.status === 'Approved' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800');
+                        const actionHtml = po.status === 'Pending'
+                          ? `<button type="button" data-action="approve-po" data-id="${po.id}" class="px-3 py-1 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white text-xs font-semibold">Approve Order</button>`
+                          : (po.status === 'Approved'
+                              ? `<button type="button" data-action="deliver-po" data-id="${po.id}" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Mark Delivered (+Restock)</button>`
+                              : '<span class="text-xs text-slate-400">Stocked</span>');
+                        return `
+                          <tr>
+                            <td class="px-4 py-3 font-mono text-xs font-bold">${escapeHtml(po.poNumber)}</td>
+                            <td class="px-4 py-3">
+                              <div class="font-semibold text-slate-900">${escapeHtml(getDrugName(po.drugId))}</div>
+                              <div class="text-xs text-slate-500">${escapeHtml(getSupplierName(po.supplierId))}</div>
+                            </td>
+                            <td class="px-4 py-3 text-xs"><strong>+${po.orderQty}</strong> &bull; ${ghc(po.totalCost)}</td>
+                            <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${stColor}">${escapeHtml(po.status)}</span></td>
+                            <td class="px-4 py-3">${actionHtml}</td>
+                          </tr>`;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <aside class="lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden h-fit">
+              <div class="px-5 py-4 border-b border-slate-200 bg-tealbrand-900 text-white">
+                <h2 class="font-bold text-base">Ask PharmStock AI</h2>
+                <p class="text-xs text-white/75">Natural-language decision support grounded in your pharmacy database</p>
+              </div>
+              <div class="p-5 space-y-4">
+                <div class="flex flex-wrap gap-1.5">
+                  ${promptChips.map(ch => `
+                    <button type="button" data-action="ai-chip" data-prompt="${escapeHtml(ch)}"
+                            class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 border border-slate-200 text-[11px] font-medium text-slate-700 text-left">
+                      ${escapeHtml(ch)}
+                    </button>`).join('')}
+                </div>
+
+                ${state.aiAnswer
+                  ? `<div class="space-y-3">
+                       <div class="p-3 rounded-xl bg-slate-100 text-xs font-semibold text-slate-800 ml-6">${escapeHtml(state.aiQuestion)}</div>
+                       <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-slate-800 whitespace-pre-line leading-relaxed">${escapeHtml(state.aiAnswer)}</div>
+                     </div>`
+                  : `<div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+                       Ask about stockout risks, restock budgets, expiring drugs, or today's sales performance.
+                     </div>`}
+
+                <form id="form-ask-ai" class="space-y-2.5 pt-2 border-t border-slate-100">
+                  <input id="input-ai-question" type="text" required value="${escapeHtml(state.aiQuestion)}" placeholder="Ask about stockouts, expiry, or budget..."
+                         class="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-tealbrand-500" />
+                  <button type="submit" class="w-full py-2 px-4 rounded-lg bg-tealbrand-500 hover:bg-tealbrand-600 text-white text-sm font-semibold transition">
+                    Ask PharmStock AI
+                  </button>
+                </form>
+              </div>
+            </aside>
+          </div>`;
+      }
+
+      function answerAiQuestion(qText) {
+        const q = qText.toLowerCase();
+        const forecasts = computeForecasts();
+        const urgent = forecasts.filter(f => f.recommendedQty > 0);
+        const topUrgent = urgent.slice(0, 3);
+        const topBudget = topUrgent.reduce((acc, u) => acc + u.estCost, 0);
+        const totalBudget = urgent.reduce((acc, u) => acc + u.estCost, 0);
+        const expiring = forecasts.filter(f => f.daysToExpiry <= 60);
+        const todayIso = addDaysIso(0);
+        const revToday = state.sales.filter(s => s.saleDate === todayIso).reduce((acc, s) => acc + s.totalAmount, 0);
+        const blocked = state.auditLogs.filter(l => l.actionType === 'BLOCKED LOGIN');
+
+        if (q.includes('expir') || q.includes('waste') || q.includes('60')) {
+          if (expiring.length === 0) return 'Great news: zero batches are expiring within the next 60 days.';
+          return 'Near-Expiry Alert (Next 60 Days):\n' +
+            expiring.map(e => `\u2022 ${e.drugName} (expires in ${e.daysToExpiry} days \u2014 ${e.stockQty} packs left)`).join('\n') +
+            '\nRecommendation: Prioritize dispensing these batches first (FEFO) or offer short-term clearance.';
+        }
+        if (q.includes('blocked') || q.includes('login') || q.includes('security') || q.includes('audit')) {
+          return `Security Audit Summary: ${blocked.length} blocked login attempt(s) logged (${blocked[0] ? blocked[0].details : 'none recorded'}).\n` +
+            `Today's POS Revenue: ${ghc(revToday)}.`;
+        }
+        if (q.includes('revenue') || q.includes('sales') || q.includes('money')) {
+          return `Today's live POS revenue is ${ghc(revToday)}. Top priority restock items currently require an estimated ${ghc(topBudget)} budget (all critical items: ${ghc(totalBudget)}).`;
+        }
+        if (urgent.length === 0) {
+          return `All batches are well stocked. Today's POS revenue is ${ghc(revToday)}.`;
+        }
+        return 'Based on 14-day sales velocity & safety stock levels, here are your top urgent restock priorities:\n' +
+          topUrgent.map((u, idx) => `${idx + 1}. ${u.drugName} \u2014 ${u.daysLeft} days left (${u.stockQty} in stock). Recommended: +${u.recommendedQty} packs (${ghc(u.estCost)})`).join('\n') +
+          `\nTotal Estimated Top-3 Restock Budget: ${ghc(topBudget)}`;
+      }
+
+      function render() {
+        const root = document.getElementById('app-root');
+        const user = enforceSession();
+
+        if (state.screen === 'setup_admin') {
+          document.title = 'First-Time Admin Setup | PharmStock';
+          root.innerHTML = renderSetupAdmin();
+        } else if (state.screen === 'login' || !user) {
+          document.title = 'Staff Sign In | PharmStock';
+          root.innerHTML = renderLogin();
+        } else if (state.screen === 'dashboard') {
+          document.title = 'MIS Dashboard | PharmStock';
+          root.innerHTML = renderShell(user, 'Pharmacy Operations Dashboard', 'Management Information System (MIS) \u2022 Live MySQL Analytics', renderDashboard());
+        } else if (state.screen === 'pos') {
+          document.title = 'POS Cashier | PharmStock';
+          root.innerHTML = renderShell(user, 'POS Cashier Terminal', 'Transaction Processing System (TPS) \u2022 FEFO Stock Deduction', renderPos());
+        } else if (state.screen === 'inventory') {
+          document.title = 'Inventory & Database | PharmStock';
+          root.innerHTML = renderShell(user, 'Inventory & Database Records', 'Full Administrator control over drug batches, suppliers & audit logs', renderInventory());
+        } else if (state.screen === 'ai_forecast') {
+          document.title = 'AI Restock Forecast | PharmStock';
+          root.innerHTML = renderShell(user, 'AI Restock Forecast & Decision Support', '14-Day Demand Trend Predictions, Smart Reorder Queue & Ask PharmStock AI', renderAiForecast());
+        } else if (state.screen === 'staff') {
+          document.title = 'Staff & Access Control | PharmStock';
+          root.innerHTML = renderShell(user, 'Staff & Access Control', 'Hire employees, issue credentials & block sacked accounts immediately', renderStaff());
+        }
+
+        saveState();
+        attachScreenBindings();
+      }
+
+      function attachScreenBindings() {
+        const setupForm = document.getElementById('form-setup-admin');
+        if (setupForm) {
+          setupForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const fullName = document.getElementById('setup-fullname').value.trim();
+            const username = document.getElementById('setup-username').value.trim().toLowerCase();
+            const password = document.getElementById('setup-password').value;
+            const confirm = document.getElementById('setup-confirm').value;
+            if (!fullName || username.length < 3 || username.includes(' ')) {
+              state.loginError = 'Enter your Full Name and a Username (at least 3 characters, no spaces).';
+            } else if (password.length < 6) {
+              state.loginError = 'Password must be at least 6 characters long.';
+            } else if (password !== confirm) {
+              state.loginError = 'Passwords do not match. Please confirm your password.';
+            } else {
+              state.users = [
+                { id: state.nextSeq.user++, username, fullName, password, role: 'admin', isActive: 1 },
+                ...state.users.filter(u => u.username !== username && u.username !== 'admin')
+              ];
+              state.setupLocked = true;
+              state.loginError = '';
+              state.loginInputUser = username;
+              state.loginInputPass = password;
+              state.screen = 'login';
+              state.flash = { type: 'success', msg: `Administrator account '@${username}' created! Please log in with your username and password.` };
+              addAudit('ADMIN SETUP', `Administrator @${username} registered and database initialized`, fullName);
+            }
+            render();
+          });
+          document.getElementById('btn-cancel-setup').addEventListener('click', () => {
+            state.setupLocked = true;
+            state.loginError = '';
+            state.screen = 'login';
+            render();
+          });
+        }
+
+        const loginForm = document.getElementById('form-login');
+        if (loginForm) {
+          loginForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const uname = document.getElementById('input-username').value.trim().toLowerCase();
+            const pass = document.getElementById('input-password').value;
+            state.loginInputUser = uname;
+            state.loginInputPass = pass;
+            state.loginInfo = '';
+            state.flash = null;
+
+            const found = state.users.find(u => u.username.toLowerCase() === uname);
+            if (found && found.isActive !== 1) {
+              addAudit('BLOCKED LOGIN', `Deactivated employee @${found.username} attempted login \u2014 denied`, found.fullName);
+              state.loginError = 'Access Denied: Your account has been deactivated by the Administrator.';
+            } else if (!found || found.password !== pass) {
+              state.loginError = 'Invalid username or password. Please try again.';
+            } else {
+              state.loginError = '';
+              state.currentUserId = found.id;
+              addAudit('SIGN IN', `${found.role === 'admin' ? 'Admin' : 'Employee'} (@${found.username}) signed in`, found.fullName);
+              state.flash = { type: 'success', msg: `Welcome back, ${found.fullName}!` };
+              state.screen = found.role === 'admin' ? 'dashboard' : 'pos';
+            }
+            render();
+          });
+        }
+
+        const posSearch = document.getElementById('pos-search');
+        if (posSearch) {
+          posSearch.addEventListener('input', e => {
+            const caret = e.target.selectionStart;
+            state.posSearch = e.target.value;
+            render();
+            const again = document.getElementById('pos-search');
+            if (again) {
+              again.focus();
+              again.setSelectionRange(caret, caret);
+            }
+          });
+        }
+
+        const posForm = document.getElementById('form-pos-checkout');
+        if (posForm) {
+          posForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const user = getCurrentUser();
+            const items = Object.values(state.cart);
+            if (!user || items.length === 0) return;
+
+            for (const it of items) {
+              const d = state.drugs.find(x => x.id === it.id);
+              if (!d || d.stockQty < it.qty) {
+                state.flash = { type: 'error', msg: `Insufficient stock for ${it.name}.` };
+                render();
+                return;
+              }
+            }
+
+            let subtotal = 0;
+            const receiptItems = items.map(it => {
+              const d = state.drugs.find(x => x.id === it.id);
+              d.stockQty -= it.qty;
+              d.recent7d += it.qty;
+              const line = Number((it.price * it.qty).toFixed(2));
+              subtotal += line;
+              return { name: d.drugName, qty: it.qty, price: d.sellingPrice };
+            });
+
+            const totalAmount = Number((subtotal * 1.05).toFixed(2));
+            const method = document.getElementById('pos-payment').value;
+            const invoiceNo = 'INV-' + state.nextSeq.inv++;
+
+            state.sales.unshift({
+              id: Date.now(),
+              invoiceNo,
+              cashierName: user.fullName,
+              paymentMethod: method,
+              totalAmount,
+              saleDate: addDaysIso(0)
+            });
+            const todayBar = state.weeklySales.find(w => w.isToday);
+            if (todayBar) todayBar.total = Number((todayBar.total + totalAmount).toFixed(2));
+
+            state.lastReceipt = { invoiceNo, totalAmount, paymentMethod: method, cashierName: user.fullName, items: receiptItems };
+            state.cart = {};
+            addAudit('POS SALE', `Sale #${invoiceNo} completed via ${method} (${ghc(totalAmount)})`, user.fullName);
+            state.flash = { type: 'success', msg: `Sale #${invoiceNo} completed (${ghc(totalAmount)}) and stock deducted!` };
+            render();
+          });
+        }
+
+        const addDrugForm = document.getElementById('form-add-drug');
+        if (addDrugForm) {
+          addDrugForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const user = getCurrentUser();
+            const batchCode = document.getElementById('inv-batch').value.trim().toUpperCase();
+            const drugName = document.getElementById('inv-name').value.trim();
+            const category = document.getElementById('inv-cat').value;
+            const costPrice = Number(document.getElementById('inv-cost').value);
+            const sellingPrice = Number(document.getElementById('inv-price').value);
+            const stockQty = parseInt(document.getElementById('inv-qty').value, 10);
+            const reorderLevel = parseInt(document.getElementById('inv-reorder').value, 10);
+            const expiryDate = document.getElementById('inv-expiry').value;
+            const supplierId = parseInt(document.getElementById('inv-supplier').value, 10);
+
+            if (state.drugs.some(d => d.batchCode.toUpperCase() === batchCode)) {
+              state.flash = { type: 'error', msg: `Batch ID '${batchCode}' already exists.` };
+            } else {
+              state.drugs.push({
+                id: state.nextSeq.drug++,
+                batchCode, drugName, category, costPrice, sellingPrice,
+                stockQty, reorderLevel, expiryDate, supplierId, recent7d: 5, prior7d: 4
+              });
+              addAudit('BATCH ADDED', `Added ${batchCode} (${drugName}, ${stockQty} packs @ ${ghc(sellingPrice)})`, user.fullName);
+              state.flash = { type: 'success', msg: `Added batch ${batchCode} (${drugName}) to inventory.` };
+            }
+            render();
+          });
+        }
+
+        const addSupplierForm = document.getElementById('form-add-supplier');
+        if (addSupplierForm) {
+          addSupplierForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const user = getCurrentUser();
+            const name = document.getElementById('sup-name').value.trim();
+            const contactPerson = document.getElementById('sup-contact').value.trim();
+            const phone = document.getElementById('sup-phone').value.trim();
+            const leadTimeDays = parseInt(document.getElementById('sup-lead').value, 10) || 3;
+            if (state.suppliers.some(s => s.name.toLowerCase() === name.toLowerCase())) {
+              state.flash = { type: 'error', msg: `Supplier '${name}' is already registered.` };
+            } else {
+              state.suppliers.push({ id: state.nextSeq.supplier++, name, contactPerson, phone, leadTimeDays });
+              addAudit('SUPPLIER ADDED', `Registered supplier: ${name}`, user.fullName);
+              state.flash = { type: 'success', msg: `Supplier '${name}' added.` };
+            }
+            render();
+          });
+        }
+
+        const hireForm = document.getElementById('form-hire');
+        if (hireForm) {
+          hireForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const user = getCurrentUser();
+            const fullName = document.getElementById('hire-fullname').value.trim();
+            const username = document.getElementById('hire-username').value.trim().toLowerCase();
+            const password = document.getElementById('hire-password').value;
+            const role = document.getElementById('hire-role').value === 'admin' ? 'admin' : 'employee';
+
+            if (!fullName || username.length < 3 || username.includes(' ')) {
+              state.flash = { type: 'error', msg: 'Enter a valid Full Name and Username (min 3 chars, no spaces).' };
+            } else if (password.length < 6) {
+              state.flash = { type: 'error', msg: 'Initial password must be at least 6 characters.' };
+            } else if (state.users.some(u => u.username.toLowerCase() === username)) {
+              state.flash = { type: 'error', msg: `Username '@${username}' is already taken.` };
+            } else {
+              state.users.push({ id: state.nextSeq.user++, username, fullName, password, role, isActive: 1 });
+              addAudit('STAFF HIRED', `Hired ${fullName} (@${username}) as ${role}`, user.fullName);
+              state.flash = { type: 'success', msg: `Hired ${fullName}! Share login credentials \u2014 Username: ${username} | Password: ${password}` };
+            }
+            render();
+          });
+        }
+
+        const aiForm = document.getElementById('form-ask-ai');
+        if (aiForm) {
+          aiForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const q = document.getElementById('input-ai-question').value.trim();
+            if (!q) return;
+            state.aiQuestion = q;
+            state.aiAnswer = answerAiQuestion(q);
+            render();
+          });
+        }
+      }
+
+      document.addEventListener('click', e => {
+        const target = e.target.closest('[data-action]');
+        if (!target) return;
+        const action = target.dataset.action;
+        const user = getCurrentUser();
+
+        if (action === 'toggle-sidebar') {
+          state.mobileMenuOpen = !state.mobileMenuOpen;
+          render();
+        } else if (action === 'dismiss-flash') {
+          state.flash = null;
+          render();
+        } else if (action === 'quick-fill') {
+          state.loginInputUser = target.dataset.user || '';
+          state.loginInputPass = target.dataset.pass || '';
+          state.loginError = '';
+          render();
+        } else if (action === 'demo-setup') {
+          state = createSeedData();
+          state.setupLocked = false;
+          state.currentUserId = null;
+          state.screen = 'setup_admin';
+          render();
+        } else if (action === 'reset-demo') {
+          localStorage.removeItem(STORAGE_KEY);
+          state = createSeedData();
+          state.flash = { type: 'info', msg: 'Sample Ghana pharmacy database restored.' };
+          render();
+        } else if (action === 'nav') {
+          state.flash = null;
+          state.mobileMenuOpen = false;
+          state.screen = target.dataset.screen;
+          render();
+        } else if (action === 'logout') {
+          if (user) addAudit('SIGN OUT', `@${user.username} ended shift session`, user.fullName);
+          state.currentUserId = null;
+          state.mobileMenuOpen = false;
+          state.screen = 'login';
+          state.loginError = '';
+          state.loginInfo = 'You have signed out safely.';
+          render();
+        } else if (action === 'pos-cat') {
+          state.posCategory = target.dataset.cat;
+          render();
+        } else if (action === 'close-receipt') {
+          state.lastReceipt = null;
+          render();
+        } else if (action === 'cart-add') {
+          const id = Number(target.dataset.id);
+          const d = state.drugs.find(x => x.id === id);
+          if (!d) return;
+          if (!state.cart[id]) state.cart[id] = { id: d.id, name: d.drugName, price: d.sellingPrice, qty: 0, maxQty: d.stockQty };
+          if (state.cart[id].qty < d.stockQty) state.cart[id].qty += 1;
+          render();
+        } else if (action === 'cart-qty') {
+          const id = Number(target.dataset.id);
+          const delta = Number(target.dataset.delta);
+          if (!state.cart[id]) return;
+          state.cart[id].qty += delta;
+          if (state.cart[id].qty <= 0) delete state.cart[id];
+          else if (state.cart[id].qty > state.cart[id].maxQty) state.cart[id].qty = state.cart[id].maxQty;
+          render();
+        } else if (action === 'export-csv') {
+          const rows = [['Batch Code', 'Drug Name', 'Category', 'Stock Qty', 'Reorder Level', 'Selling Price (GHC)', 'Expiry Date', 'Supplier']];
+          state.drugs.forEach(d => {
+            rows.push([d.batchCode, d.drugName, d.category, d.stockQty, d.reorderLevel, d.sellingPrice.toFixed(2), d.expiryDate, getSupplierName(d.supplierId)]);
+          });
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'pharmstock_mis_report.csv';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          state.flash = { type: 'success', msg: 'Exported pharmstock_mis_report.csv from inventory.' };
+          render();
+        } else if (action === 'save-drug') {
+          const id = Number(target.dataset.id);
+          const d = state.drugs.find(x => x.id === id);
+          const qty = Math.max(0, parseInt(document.getElementById('edit-qty-' + id).value, 10) || 0);
+          const price = Number(document.getElementById('edit-price-' + id).value);
+          if (!d || price <= 0) {
+            state.flash = { type: 'error', msg: 'Selling price must be greater than zero.' };
+          } else {
+            d.stockQty = qty;
+            d.sellingPrice = price;
+            addAudit('STOCK UPDATED', `Updated Drug #${id}: qty=${qty}, price=${ghc(price)}`, user.fullName);
+            state.flash = { type: 'success', msg: 'Drug stock and price updated.' };
+          }
+          render();
+        } else if (action === 'delete-drug') {
+          const id = Number(target.dataset.id);
+          const d = state.drugs.find(x => x.id === id);
+          const linkedPo = state.purchaseOrders.some(p => p.drugId === id);
+          if (d && (d.id <= 8 || linkedPo)) {
+            d.stockQty = 0;
+            addAudit('STOCK ZEROED', `Zeroed stock on Drug #${id} (linked to historical receipts/POs)`, user.fullName);
+            state.flash = { type: 'warning', msg: 'Item has linked sales or purchase orders, so stock was set to 0 to keep audit history intact.' };
+          } else if (d) {
+            state.drugs = state.drugs.filter(x => x.id !== id);
+            addAudit('BATCH REMOVED', `Deleted unused batch ${d.batchCode}`, user.fullName);
+            state.flash = { type: 'info', msg: 'Drug batch deleted from database.' };
+          }
+          render();
+        } else if (action === 'revoke-user') {
+          const id = Number(target.dataset.id);
+          const targetUser = state.users.find(u => u.id === id);
+          if (targetUser && user && targetUser.id !== user.id) {
+            targetUser.isActive = 0;
+            addAudit('ACCESS REVOKED', `Sacked / revoked login for @${targetUser.username} (${targetUser.fullName})`, user.fullName);
+            state.flash = { type: 'warning', msg: `Access revoked for @${targetUser.username}. They can no longer log in.` };
+            render();
+          }
+        } else if (action === 'restore-user') {
+          const id = Number(target.dataset.id);
+          const targetUser = state.users.find(u => u.id === id);
+          if (targetUser) {
+            targetUser.isActive = 1;
+            addAudit('ACCESS RESTORED', `Restored login access for @${targetUser.username}`, user.fullName);
+            state.flash = { type: 'success', msg: `Login access restored for @${targetUser.username}.` };
+            render();
+          }
+        } else if (action === 'reset-pass') {
+          const id = Number(target.dataset.id);
+          const targetUser = state.users.find(u => u.id === id);
+          const newPass = document.getElementById('reset-pass-' + id).value;
+          if (!newPass || newPass.length < 6) {
+            state.flash = { type: 'error', msg: 'New password must be at least 6 characters.' };
+          } else if (targetUser) {
+            targetUser.password = newPass;
+            addAudit('PASSWORD RESET', `Reset password for @${targetUser.username}`, user.fullName);
+            state.flash = { type: 'success', msg: `Password updated for @${targetUser.username} (New password: ${newPass}).` };
+          }
+          render();
+        } else if (action === 'draft-po') {
+          const drugId = Number(target.dataset.drugId);
+          const f = computeForecasts().find(x => x.drugId === drugId);
+          if (f && f.recommendedQty > 0) {
+            const poNumber = 'PO-' + state.nextSeq.po++;
+            state.purchaseOrders.unshift({
+              id: Date.now(),
+              poNumber,
+              drugId: f.drugId,
+              supplierId: f.supplierId,
+              orderQty: f.recommendedQty,
+              totalCost: f.estCost,
+              status: 'Pending'
+            });
+            addAudit('PO CREATED', `Drafted ${poNumber} (+${f.recommendedQty} packs)`, user.fullName);
+            state.flash = { type: 'success', msg: `Purchase Order ${poNumber} drafted.` };
+            render();
+          }
+        } else if (action === 'approve-po') {
+          const id = Number(target.dataset.id);
+          const po = state.purchaseOrders.find(x => x.id === id);
+          if (po) {
+            po.status = 'Approved';
+            addAudit('PO APPROVED', `Approved Purchase Order #${po.poNumber}`, user.fullName);
+            state.flash = { type: 'success', msg: 'Purchase order approved.' };
+            render();
+          }
+        } else if (action === 'deliver-po') {
+          const id = Number(target.dataset.id);
+          const po = state.purchaseOrders.find(x => x.id === id && x.status !== 'Delivered');
+          if (po) {
+            po.status = 'Delivered';
+            const d = state.drugs.find(x => x.id === po.drugId);
+            if (d) d.stockQty += po.orderQty;
+            addAudit('PO DELIVERED', `Received ${po.poNumber} (+${po.orderQty} packs added to inventory)`, user.fullName);
+            state.flash = { type: 'success', msg: `${po.poNumber} marked Delivered and +${po.orderQty} packs added to stock!` };
+            render();
+          }
+        } else if (action === 'ai-chip') {
+          const p = target.dataset.prompt || '';
+          state.aiQuestion = p;
+          state.aiAnswer = answerAiQuestion(p);
+          render();
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
