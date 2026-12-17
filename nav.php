@@ -8,33 +8,7 @@ function render_tailwind_head(string $title, string $description = 'PharmStock P
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="<?= e($description) ?>">
   <title><?= e($title) ?></title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', '"Inter"', 'system-ui', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
-          },
-          colors: {
-            tealbrand: {
-              950: '#092728',
-              900: '#0F3D3E',
-              800: '#154E50',
-              700: '#1B6365',
-              600: '#0D856D',
-              500: '#109E82',
-              400: '#14B89A',
-            }
-          }
-        }
-      }
-    };
-  </script>
+  <link rel="stylesheet" href="style.css">
 </head>
     <?php
 }

@@ -30,14 +30,15 @@
 
 ---
 
-## Project Architecture (11 Core Files)
+## Project Architecture (12 Core Files)
 
 | File | Layer | Responsibility |
 | :--- | :--- | :--- |
 | `database.sql` | Database | Creates `pharmstock` database and 7 InnoDB tables with foreign keys |
 | `db.php` | Core / Security | MySQL connection, currency formatter, audit helper, live `is_active` session check |
 | `index.php` | Router | Smart entry point (`setup_admin.php` -> `login.php` -> role home) |
-| `nav.php` | UI Shell | Tailwind CSS theme configuration, responsive dark-teal sidebar, flash alerts |
+| `nav.php` | UI Shell | Shared HTML layout, responsive dark-teal sidebar, flash alerts |
+| `style.css` | Styles | Compiled Tailwind CSS stylesheet (works 100% offline in XAMPP) |
 | `setup_admin.php` | RBAC Setup | One-time Admin registration and sample pharmacy data initialization |
 | `login.php` | Auth | Username/password login, sign-out, HTTP `403` blocked-login protection |
 | `staff.php` | Admin RBAC | Hire staff, reset passwords, revoke/restore login access |
