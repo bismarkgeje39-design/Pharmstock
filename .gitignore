@@ -1,0 +1,9 @@
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local environment secrets & logs
+.env
+*.log
